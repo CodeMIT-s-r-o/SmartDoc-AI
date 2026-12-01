@@ -20,7 +20,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { type Feedback, getFeedback, getMetrics, lastDays, type Metrics } from './api';
-import { PURPOSE_LABELS, presentPurposes, type WaterfallStep } from './chartData';
+import { PURPOSE_LABELS, presentPurposes, seriesOf, type WaterfallStep } from './chartData';
 import { ReplayWaterfall } from './ReplayWaterfall';
 import replay from './replay.json';
 import { SpendChart, usd } from './SpendChart';
@@ -106,7 +106,7 @@ function Tiles({ metrics }: { metrics: Metrics }) {
 
 function PurposeTable({ metrics }: { metrics: Metrics }) {
   const totals = presentPurposes(metrics.spendByDay).map((purpose) => {
-    const rows = metrics.spendByDay.filter((r) => r.purpose === purpose);
+    const rows = metrics.spendByDay.filter((r) => seriesOf(r.purpose) === purpose);
     return {
       purpose,
       calls: rows.reduce((s, r) => s + r.calls, 0),

@@ -21,6 +21,17 @@ describe('spendRows', () => {
   it('keeps purposes in the fixed order, not the order they appear', () => {
     expect(presentPurposes([...rows].reverse())).toEqual(['chat', 'query_embed']);
   });
+
+  it('counts judge calls with the evals and includes the analysis purposes', () => {
+    const day = '2026-12-01';
+    const mixed = [
+      { day, purpose: 'summary', costUsd: 0.01, calls: 1 },
+      { day, purpose: 'judge', costUsd: 0.002, calls: 1 },
+      { day, purpose: 'eval', costUsd: 0.003, calls: 1 },
+    ];
+    expect(spendRows(mixed, day, day)).toEqual([{ day, eval: 0.005, summary: 0.01 }]);
+    expect(presentPurposes(mixed)).toEqual(['eval', 'summary']);
+  });
 });
 
 describe('waterfallBars', () => {
