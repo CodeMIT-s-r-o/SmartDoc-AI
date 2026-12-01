@@ -179,6 +179,69 @@ export const chunks = pgTable(
   ],
 );
 
+// --- Document analyses --------------------------------------------------------------------------
+
+export const ANALYSIS_KINDS = ['summary', 'compare'] as const;
+
+/**
+ * A long-running AI job over one document (summary) or two (compare), and its result. The row is
+ * also the queue entry: the worker claims it with the lease and fencing of ingestion_jobs. Its id
+ * is the budget reservation's and the ledger's request id. Deleting a document deletes its
+ * analyses, so a result never outlives the text it was made from.
+ */
+export const analyses = pgTable(
+  'analyses',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tenantId: tenantId(),
+    kind: text({ enum: ANALYSIS_KINDS }).notNull(),
+    /** The summarized document, or the old version in a comparison. */
+    documentId: uuid()
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    /** The new version in a comparison. */
+    otherDocumentId: uuid().references(() => documents.id, { onDelete: 'cascade' }),
+    /** Everything the result depends on: documents with ready_at, prompt version, model. */
+    inputHash: text().notNull(),
+    status: text({ enum: JOB_STATUSES }).notNull().default('queued'),
+    /** Incremented at claim time, like ingestion_jobs. */
+    attempts: integer().notNull().default(0),
+    maxAttempts: integer().notNull().default(3),
+    runAfter: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lockedAt: timestamp({ withTimezone: true }),
+    lockedBy: text(),
+    leaseToken: uuid(),
+    errorCode: text(),
+    lastError: text(),
+    result: jsonb(),
+    /** Sum of its ledger rows (every attempt), set when the job ends. */
+    costUsd: usd(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    // The same input is analyzed once; a failed analysis can be requested again.
+    uniqueIndex('analyses_tenant_input_uq')
+      .on(t.tenantId, t.kind, t.inputHash)
+      .where(sql`status <> 'failed'`),
+    index('analyses_queued_run_after_idx')
+      .on(t.runAfter)
+      .where(sql`status = 'queued'`),
+    // Foreign keys are not indexed by themselves; a document delete looks these up.
+    index('analyses_document_idx').on(t.documentId),
+    index('analyses_other_document_idx').on(t.otherDocumentId),
+    check('analyses_kind_check', inList('kind', ANALYSIS_KINDS)),
+    check('analyses_status_check', inList('status', JOB_STATUSES)),
+    check(
+      'analyses_documents_check',
+      sql`CASE kind WHEN 'compare' THEN other_document_id IS NOT NULL AND other_document_id <> document_id
+        ELSE other_document_id IS NULL END`,
+    ),
+    check('analyses_result_check', sql`(status = 'succeeded') = (result IS NOT NULL)`),
+  ],
+);
+
 // --- Conversations ------------------------------------------------------------------------------
 
 export const conversations = pgTable(
@@ -365,6 +428,9 @@ export const LLM_PURPOSES = [
   'doc_embed',
   'judge',
   'eval',
+  'summary',
+  'compare',
+  'agent',
 ] as const;
 
 export const llmCalls = pgTable(

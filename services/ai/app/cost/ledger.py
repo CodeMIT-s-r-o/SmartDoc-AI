@@ -11,7 +11,17 @@ from uuid import UUID
 
 from psycopg_pool import AsyncConnectionPool
 
-Purpose = Literal["chat", "rewrite", "query_embed", "doc_embed", "judge", "eval"]
+Purpose = Literal[
+    "chat",
+    "rewrite",
+    "query_embed",
+    "doc_embed",
+    "judge",
+    "eval",
+    "summary",
+    "compare",
+    "agent",
+]
 
 INSERT = """
 INSERT INTO llm_calls (
