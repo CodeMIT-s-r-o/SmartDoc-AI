@@ -14,8 +14,22 @@ export type Clock = () => Date;
  */
 export const ESTIMATE_INPUT_TOKENS = 4_600;
 export const ESTIMATE_OUTPUT_TOKENS = 600;
-/** Longer than any stream (120 s), so only a crashed request ever reaches it. */
-const RESERVATION_TTL_MS = 5 * 60_000;
+
+/** The worst case to hold, and for how long if nobody releases it. */
+export interface ReservationRequest {
+  inputTokens: number;
+  outputTokens: number;
+  /** Longer than the work can take, so only a crash ever reaches it. */
+  ttlMs: number;
+}
+
+/** One chat answer: a stream is cut off after 120 s. */
+export const CHAT_RESERVATION: ReservationRequest = {
+  inputTokens: ESTIMATE_INPUT_TOKENS,
+  outputTokens: ESTIMATE_OUTPUT_TOKENS,
+  ttlMs: 5 * 60_000,
+};
+
 const BUDGET_ZONE = 'Europe/Bratislava';
 
 export type BudgetScope = 'user' | 'app';
@@ -40,8 +54,9 @@ interface ReservationContext {
 
 /**
  * Daily budgets with reservations (docs/planning/IMPLEMENTATION_PLAN.md §7). A chat request holds its
- * worst-case cost before calling the AI service and releases it when the stream ends; the ledger
- * trigger has already moved the real cost into spent_usd by then. Lock order everywhere (here and
+ * worst-case cost before calling the AI service and releases it when the stream ends; a background
+ * job is released by the worker when it ends. The ledger trigger has already moved the real cost
+ * into spent_usd by then. Lock order everywhere (here and
  * in the ledger trigger): the user's row, then the app row, so the two never deadlock.
  */
 @Injectable()
@@ -64,7 +79,11 @@ export class BudgetService {
    * re-checks their WHERE against the newest row version, so concurrent requests can never
    * reserve past the limit. Throws BudgetExceeded (everything rolled back) when a cap is hit.
    */
-  async reserve(tenantId: string, requestId: string): Promise<void> {
+  async reserve(
+    tenantId: string,
+    requestId: string,
+    request: ReservationRequest = CHAT_RESERVATION,
+  ): Promise<void> {
     const now = this.clock();
     await this.db.transaction(async (tx) => {
       const {
@@ -73,8 +92,8 @@ export class BudgetService {
         SELECT (${now}::timestamptz AT TIME ZONE ${BUDGET_ZONE})::date::text AS day,
                (date_trunc('day', ${now}::timestamptz AT TIME ZONE ${BUDGET_ZONE})
                   + interval '1 day') AT TIME ZONE ${BUDGET_ZONE} AS resets_at,
-               (${ESTIMATE_INPUT_TOKENS} * input_usd_per_mtok
-                  + ${ESTIMATE_OUTPUT_TOKENS} * output_usd_per_mtok) / 1000000 AS est_usd
+               (${request.inputTokens}::int * input_usd_per_mtok
+                  + ${request.outputTokens}::int * output_usd_per_mtok) / 1000000 AS est_usd
           FROM model_prices
          WHERE model = ${this.chatModel} AND service_tier = 'default'
            AND tstzrange(effective_from, effective_to) @> ${now}::timestamptz`);
@@ -117,7 +136,7 @@ export class BudgetService {
       await tx.execute(sql`
         INSERT INTO budget_reservations (request_id, tenant_id, day, est_usd, created_at, expires_at)
         VALUES (${requestId}, ${tenantId}, ${day}, ${est}::numeric, ${now}::timestamptz,
-                ${new Date(now.getTime() + RESERVATION_TTL_MS)}::timestamptz)`);
+                ${new Date(now.getTime() + request.ttlMs)}::timestamptz)`);
     });
   }
 

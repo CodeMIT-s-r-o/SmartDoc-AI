@@ -416,6 +416,18 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /internal/reservations/{id}/release:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [internal]
+      summary: Release a budget reservation when a background job ends (idempotent)
+      security:
+        - internalToken: []
+      responses:
+        '204': { description: Released, already released, or unknown }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
 components:
   securitySchemes:
     cognito:
@@ -676,7 +688,9 @@ components:
             type: object
             properties:
               day: { type: string, format: date }
-              purpose: { type: string, enum: [chat, rewrite, query_embed, doc_embed, judge, eval] }
+              purpose:
+                type: string
+                enum: [chat, rewrite, query_embed, doc_embed, judge, eval, summary, compare, agent]
               costUsd: { type: number }
               calls: { type: integer }
         requests:

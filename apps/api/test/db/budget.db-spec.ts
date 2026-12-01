@@ -162,6 +162,28 @@ describe.skipIf(!url)('daily budgets with reservations (Postgres)', () => {
     expect(await appReserved('2101-05-12')).toBeCloseTo(2 * EST, 12);
   });
 
+  it('holds a larger estimate for longer when the caller asks for it', async () => {
+    now = new Date('2101-05-14T08:00:00Z');
+    const tenant = await user(0.25);
+    const service = budgets();
+    await service.releaseExpired();
+    const requestId = randomUUID();
+
+    await service.reserve(tenant, requestId, {
+      inputTokens: 100_000,
+      outputTokens: 10_000,
+      ttlMs: 60 * 60_000,
+    });
+
+    // (100,000 × $0.10 + 10,000 × $0.50) / 1M
+    expect((await usage(tenant))[0]?.reserved).toBeCloseTo(0.015, 10);
+    now = new Date('2101-05-14T08:59:00Z');
+    expect(await service.releaseExpired()).toBe(0);
+    now = new Date('2101-05-14T09:01:00Z');
+    expect(await service.releaseExpired()).toBe(1);
+    expect((await usage(tenant))[0]?.reserved).toBe(0);
+  });
+
   it('frees reservations that a crashed request never released', async () => {
     now = new Date('2101-05-13T08:00:00Z');
     const tenant = await user(0.25);
@@ -175,6 +197,38 @@ describe.skipIf(!url)('daily budgets with reservations (Postgres)', () => {
     expect(await service.releaseExpired()).toBe(1);
 
     expect((await usage(tenant))[0]?.reserved).toBe(0);
+  });
+
+  describe('through the internal release route', () => {
+    let app: INestApplication;
+    let base: string;
+    const release = (id: string, token?: string) =>
+      fetch(`${base}/internal/reservations/${id}/release`, {
+        method: 'POST',
+        headers: token ? { 'X-Internal-Token': token } : {},
+      });
+
+    beforeAll(async () => {
+      ({ app, base } = await startDbTestApp('budget.test'));
+    });
+
+    afterAll(() => app.close());
+
+    it('needs the internal token, releases once and is safe to repeat', async () => {
+      const token = 'test-internal-token-0123456789';
+      now = new Date('2101-05-15T08:00:00Z');
+      const tenant = await user(0.25);
+      const requestId = randomUUID();
+      await budgets().reserve(tenant, requestId);
+
+      expect((await release(requestId)).status).toBe(401);
+      expect((await usage(tenant))[0]?.reserved).toBe(EST);
+
+      expect((await release(requestId, token)).status).toBe(204);
+      expect((await usage(tenant))[0]?.reserved).toBe(0);
+      expect((await release(requestId, token)).status).toBe(204);
+      expect((await release(randomUUID(), token)).status).toBe(204);
+    });
   });
 
   describe('through the chat endpoint', () => {
