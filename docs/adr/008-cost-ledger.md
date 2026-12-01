@@ -35,6 +35,10 @@ input, so a formula scattered across services would drift.
   a 60-second housekeeping tick releases reservations older than 5 minutes (crashed requests).
   `CHECK (reserved_usd >= 0)` makes a double release fail loudly.
 
+- **Background jobs reserve too** (2026-12-01): the caller states its worst case and how long to hold
+  it. The analysis id is the reservation's and the ledger's request id. The worker releases it through
+  `POST /internal/reservations/:id/release`, so only the API writes reservations.
+
 ## Consequences
 
 - **Positive:** one formula for every writer, historical costs stay correct after price changes,

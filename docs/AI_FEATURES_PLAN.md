@@ -1,6 +1,6 @@
 # Plan: summaries, version comparison and a research agent
 
-Status: proposed on 2026-12-01, nothing is built yet. Effort and cost figures are estimates.
+Status: proposed on 2026-12-01. PR A (foundation) is implemented, the features are not. Effort and cost figures are estimates.
 
 ## Goal
 

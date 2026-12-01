@@ -31,6 +31,9 @@ already running; every extra service costs RAM and operations time.
 - **Negative:** polling adds up to 2 s of latency and a trivial query every 2 s per worker; one
   job at a time per worker.
 - **Measured:** a 102-page PDF goes from `queued` to `ready` in about 6 s.
+- **Analyses** (2026-12-01): summaries and comparisons use the same pattern on the `analyses` table,
+  where the row is both the job and its result. They run in a second loop of the worker process, so
+  a long analysis does not hold up an upload. A job whose budget reservation is gone is not started.
 - **Upgrade path:** `LISTEN/NOTIFY` removes the polling latency.
 - **Production design** ([ADR-009](009-compute-and-edge.md)): an SQS message with the job id
   triggers a worker Lambda. The worker claims the job with this same lease code, so the table
