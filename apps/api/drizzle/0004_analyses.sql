@@ -34,7 +34,12 @@ CREATE UNIQUE INDEX "analyses_tenant_input_uq" ON "analyses" USING btree ("tenan
 CREATE INDEX "analyses_queued_run_after_idx" ON "analyses" USING btree ("run_after") WHERE status = 'queued';--> statement-breakpoint
 CREATE INDEX "analyses_document_idx" ON "analyses" USING btree ("document_id");--> statement-breakpoint
 CREATE INDEX "analyses_other_document_idx" ON "analyses" USING btree ("other_document_id");--> statement-breakpoint
-ALTER TABLE "llm_calls" ADD CONSTRAINT "llm_calls_purpose_check" CHECK (purpose IN ('chat', 'rewrite', 'query_embed', 'doc_embed', 'judge', 'eval', 'summary', 'compare', 'agent'));--> statement-breakpoint
+-- Hand-edited: NOT VALID skips the scan of the whole ledger. The migrator runs every pending
+-- migration in one transaction and DROP CONSTRAINT holds an ACCESS EXCLUSIVE lock until it
+-- commits, so a scan here (or a VALIDATE in the same transaction) would block ledger writes for its
+-- whole length. Existing rows pass by construction: the new list contains every old purpose. New
+-- and updated rows are checked as usual.
+ALTER TABLE "llm_calls" ADD CONSTRAINT "llm_calls_purpose_check" CHECK (purpose IN ('chat', 'rewrite', 'query_embed', 'doc_embed', 'judge', 'eval', 'summary', 'compare', 'agent')) NOT VALID;--> statement-breakpoint
 -- Hand-written: both services update the row, so the timestamp is maintained by the database.
 CREATE TRIGGER "analyses_set_updated_at" BEFORE UPDATE ON "analyses"
   FOR EACH ROW EXECUTE FUNCTION "set_updated_at"();
