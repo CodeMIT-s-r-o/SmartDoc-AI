@@ -106,6 +106,28 @@ async def handle(deps: WorkerDeps, job: jobs.ClaimedJob) -> None:
         await settle(deps, job, INGESTION_FAILED, f"{type(exc).__name__}: {exc}", permanent=False)
 
 
+def start_loops(
+    deps: WorkerDeps, worker_id: str, lease_seconds: int, stop: asyncio.Event
+) -> list[asyncio.Task[None]]:
+    """The heartbeat, plus the analysis loop once a feature has registered a handler.
+
+    Both share the ingestion loop's pool and clients and end when `stop` is set.
+    """
+    tasks = [asyncio.create_task(heartbeat(deps, stop))]
+    if analysis.HANDLERS:
+        analysis_deps = analysis.AnalysisDeps(
+            pool=deps.pool,
+            http=deps.http,
+            openai=deps.openai,
+            api_url=deps.api_url,
+            internal_token=deps.internal_token,
+        )
+        tasks.append(
+            asyncio.create_task(analysis.run_loop(analysis_deps, worker_id, lease_seconds, stop))
+        )
+    return tasks
+
+
 async def run() -> None:
     settings = get_settings()
     if settings.openai_api_key is None:
@@ -130,20 +152,7 @@ async def run() -> None:
             api_url=settings.api_url,
             internal_token=settings.internal_token.get_secret_value(),
         )
-        tasks = [asyncio.create_task(heartbeat(deps, stop))]
-        if analysis.HANDLERS:
-            analysis_deps = analysis.AnalysisDeps(
-                pool=pool,
-                http=http,
-                openai=openai,
-                api_url=deps.api_url,
-                internal_token=deps.internal_token,
-            )
-            tasks.append(
-                asyncio.create_task(
-                    analysis.run_loop(analysis_deps, worker_id, settings.job_lease_seconds, stop)
-                )
-            )
+        tasks = start_loops(deps, worker_id, settings.job_lease_seconds, stop)
         log.info("worker %s started (lease %s s)", worker_id, settings.job_lease_seconds)
         try:
             while not stop.is_set():
