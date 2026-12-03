@@ -36,7 +36,10 @@ const ID_ROUTES: Record<string, { resource: Owned; body?: () => unknown }> = {
 };
 
 /** Service-to-service routes: a user's access token alone must never open them. */
-const INTERNAL_ROUTES = ['POST /internal/documents/:id/download-url'];
+const INTERNAL_ROUTES = [
+  'POST /internal/documents/:id/download-url',
+  'POST /internal/reservations/:id/release',
+];
 
 describe.skipIf(!url)('tenant isolation over every mounted route', () => {
   const db = new pg.Pool({ connectionString: url, max: 2 });

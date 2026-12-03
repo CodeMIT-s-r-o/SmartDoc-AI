@@ -2,7 +2,8 @@
 
 Polls the Postgres queue every 2 s and ingests one document at a time. Permanent failures (bad
 PDFs) fail the job at once; everything else is retried after 30 s * 2^attempts, at most
-`max_attempts` times. A crashed worker's job is reclaimed when its lease expires.
+`max_attempts` times. A crashed worker's job is reclaimed when its lease expires. Analyses run in
+their own loop of the same process (app/analysis/worker.py).
 """
 
 import asyncio
@@ -16,6 +17,7 @@ from pathlib import Path
 import httpx
 from openai import AsyncOpenAI
 
+from app.analysis import worker as analysis
 from app.config import get_settings
 from app.db import create_pool
 from app.ingest import jobs
@@ -33,7 +35,7 @@ log = logging.getLogger("worker")
 POLL_INTERVAL_S = 2.0
 HEARTBEAT_INTERVAL_S = 5.0
 RETRY_BASE_SECONDS = 30
-POOL_MAX_SIZE = 2
+POOL_MAX_SIZE = 3  # ingestion, analyses and the heartbeat
 HEARTBEAT_FILE = Path(os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat"))
 
 
@@ -104,6 +106,28 @@ async def handle(deps: WorkerDeps, job: jobs.ClaimedJob) -> None:
         await settle(deps, job, INGESTION_FAILED, f"{type(exc).__name__}: {exc}", permanent=False)
 
 
+def start_loops(
+    deps: WorkerDeps, worker_id: str, lease_seconds: int, stop: asyncio.Event
+) -> list[asyncio.Task[None]]:
+    """The heartbeat, plus the analysis loop once a feature has registered a handler.
+
+    Both share the ingestion loop's pool and clients and end when `stop` is set.
+    """
+    tasks = [asyncio.create_task(heartbeat(deps, stop))]
+    if analysis.HANDLERS:
+        analysis_deps = analysis.AnalysisDeps(
+            pool=deps.pool,
+            http=deps.http,
+            openai=deps.openai,
+            api_url=deps.api_url,
+            internal_token=deps.internal_token,
+        )
+        tasks.append(
+            asyncio.create_task(analysis.run_loop(analysis_deps, worker_id, lease_seconds, stop))
+        )
+    return tasks
+
+
 async def run() -> None:
     settings = get_settings()
     if settings.openai_api_key is None:
@@ -128,7 +152,7 @@ async def run() -> None:
             api_url=settings.api_url,
             internal_token=settings.internal_token.get_secret_value(),
         )
-        beat = asyncio.create_task(heartbeat(deps, stop))
+        tasks = start_loops(deps, worker_id, settings.job_lease_seconds, stop)
         log.info("worker %s started (lease %s s)", worker_id, settings.job_lease_seconds)
         try:
             while not stop.is_set():
@@ -144,7 +168,7 @@ async def run() -> None:
                     await asyncio.wait_for(stop.wait(), timeout=POLL_INTERVAL_S)
         finally:
             stop.set()
-            await beat
+            await asyncio.gather(*tasks)
             await pool.close()
             log.info("worker stopped")
 

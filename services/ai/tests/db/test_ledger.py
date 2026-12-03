@@ -123,6 +123,15 @@ async def test_refuses_a_call_without_a_valid_price(
         await insert_at(pool, tenant, "2026-09-21T23:59:59Z")
 
 
+async def test_the_purpose_check_guards_new_rows(
+    pool: AsyncConnectionPool, tenant: uuid.UUID
+) -> None:
+    # Migration 0004 adds the check NOT VALID, which only skips the scan of existing rows.
+    with pytest.raises(psycopg.errors.CheckViolation, match="llm_calls_purpose_check"):
+        await insert_at(pool, tenant, "2026-10-01T10:00:00Z", purpose="unknown")
+    await insert_at(pool, tenant, "2026-10-01T10:00:00Z", purpose="summary")
+
+
 async def test_accrues_spend_per_bratislava_day_and_counts_only_chat_requests(
     pool: AsyncConnectionPool, tenant: uuid.UUID
 ) -> None:

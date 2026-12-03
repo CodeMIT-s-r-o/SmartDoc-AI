@@ -117,7 +117,7 @@ contract is the zod schema in `packages/contracts`.
 1. `status = 'deleting'`: the document leaves chat scope at once.
 2. One transaction:
    - strip its snippets from past answers' citations;
-   - delete the document row (chunks and jobs cascade);
+   - delete the document row (chunks, jobs and analyses cascade);
    - empty the tenant's answer cache.
 3. Delete every S3 version under its prefix. A failure here leaves orphans under a known prefix,
    logged for a reconciler; the document is already gone everywhere it could be read from.
@@ -128,6 +128,7 @@ contract is the zod schema in `packages/contracts`.
 |---|---|---|
 | `users` | api | Cognito `sub`, email, daily limit, last seen |
 | `documents`, `ingestion_jobs` | api (create, complete, delete), worker (progress, finalize) | upload state machine; the queue with leases |
+| `analyses` | api (request), worker (result) | summaries and comparisons: the job with its lease, and its result. No feature uses it yet |
 | `chunks` | worker | text, `halfvec(1536)`, generated `tsvector`, pages, section path |
 | `conversations`, `messages`, `feedback` | api | turns with status, citations and idempotency keys; thumbs with reasons |
 | `rag_requests`, `retrievals` | ai | one row per question: status, cache type, cost, latencies; the ranked candidates |
@@ -164,7 +165,7 @@ passes 100 ms.
 | AI service hangs | api stream limit 120 s | `error` event `UPSTREAM_TIMEOUT`; the message is finalized as an error |
 | Client disconnects mid-answer | `close` on the response | the upstream request is aborted, and the message is finalized as `aborted` |
 | api restarts mid-answer | housekeeping every 60 s | `streaming` messages older than 2 min are closed |
-| Request dies holding a reservation | reservation TTL 5 min | the sweeper releases it; the budget never stays blocked until midnight |
+| Request dies holding a reservation | reservation TTL (chat: 5 min) | the sweeper releases it; the budget never stays blocked until midnight |
 | Worker crash or OOM | job lease 15 min, attempts counted at claim | reclaimed; a poison PDF runs out of attempts |
 | Bad PDF | parser in a child process with limits | permanent codes (`NO_TEXT_LAYER`, `ENCRYPTED`, …) fail at once |
 | Database lost | restore drill | RTO 8–11 s locally, all tables verified ([runbooks/restore.md](runbooks/restore.md)) |

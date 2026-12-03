@@ -855,3 +855,17 @@ archived instead of half-updated.
   - 005 and 010 point to the calibration runbook;
   - 006 notes the SQS trigger of the production design.
 - **Checks:** every relative link and anchor in the repository's markdown resolves.
+
+## 2026-12-01: Foundation for document analyses (PR A of [AI_FEATURES_PLAN.md](AI_FEATURES_PLAN.md))
+
+**Goal:** the shared plumbing for summaries and version comparison, with nothing visible yet.
+
+- **Database:** migration `0004_analyses`; ledger purposes `summary`, `compare` and `agent`.
+- **Budget:** `reserve()` takes an estimate and a TTL; the chat values are unchanged. The worker
+  releases a reservation through an internal route.
+- **Worker:** an analysis queue with leases and fencing, in its own loop. It starts only when a
+  feature registers a handler.
+- **Cost page:** labels and colors for the new purposes. Judge calls count with the evals, because
+  the palette has eight hues.
+- **Checks:** 26 queue and loop tests against Postgres. Breaking the fencing, the reservation check,
+  `SKIP LOCKED` or the tenant check each makes a test fail.

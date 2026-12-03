@@ -1,7 +1,19 @@
 import type { SpendRow } from './api';
 
-/** Ledger purposes in a fixed order: a purpose keeps its color whichever ones a range contains. */
-export const PURPOSES = ['chat', 'rewrite', 'query_embed', 'doc_embed', 'judge', 'eval'] as const;
+/**
+ * Chart series in a fixed order: a purpose keeps its color whichever ones a range contains. The
+ * order is the palette's slot order, whose neighbours are checked for color-blind separation.
+ */
+export const PURPOSES = [
+  'chat',
+  'rewrite',
+  'query_embed',
+  'doc_embed',
+  'agent',
+  'eval',
+  'summary',
+  'compare',
+] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
 export const PURPOSE_LABELS: Record<Purpose, string> = {
@@ -9,9 +21,15 @@ export const PURPOSE_LABELS: Record<Purpose, string> = {
   rewrite: 'Follow-up rewrite',
   query_embed: 'Question embeddings',
   doc_embed: 'Document ingest',
-  judge: 'Judge',
+  agent: 'Research mode',
   eval: 'Evals',
+  summary: 'Summaries',
+  compare: 'Comparisons',
 };
+
+/** Judge calls belong to the evals: the palette has eight hues, and a ninth is never invented. */
+export const seriesOf = (purpose: string): Purpose | undefined =>
+  PURPOSES.find((p) => p === (purpose === 'judge' ? 'eval' : purpose));
 
 export type DayRow = { day: string } & Partial<Record<Purpose, number>>;
 
@@ -24,8 +42,9 @@ export function spendRows(rows: SpendRow[], from: string, to: string): DayRow[] 
   }
   for (const row of rows) {
     const entry = byDay.get(row.day) ?? { day: row.day };
-    if ((PURPOSES as readonly string[]).includes(row.purpose)) {
-      entry[row.purpose as Purpose] = (entry[row.purpose as Purpose] ?? 0) + row.costUsd;
+    const series = seriesOf(row.purpose);
+    if (series) {
+      entry[series] = (entry[series] ?? 0) + row.costUsd;
     }
     byDay.set(row.day, entry);
   }
@@ -34,7 +53,7 @@ export function spendRows(rows: SpendRow[], from: string, to: string): DayRow[] 
 
 /** Purposes that appear in the range, in the fixed order. */
 export const presentPurposes = (rows: SpendRow[]): Purpose[] =>
-  PURPOSES.filter((p) => rows.some((r) => r.purpose === p));
+  PURPOSES.filter((p) => rows.some((r) => seriesOf(r.purpose) === p));
 
 export interface WaterfallStep {
   label: string;
