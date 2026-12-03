@@ -73,6 +73,14 @@ reservations have their own database tests.
 
 Estimated cost: a 102-page PDF (214 chunks, about 107k input tokens) is about $0.01–0.02.
 
+**Must handle (from the PR A review):**
+
+- The reservation TTL covers the lease (15 min) plus the longest retry backoff, so neither a running
+  job nor one reclaimed after a crash outlives its reservation.
+- The handler calls `renew()` between map-reduce steps, so a long job is not claimed a second time.
+- The reservation estimate uses the summary model's price, not the chat model's.
+- A test runs the worker with the summary handler registered.
+
 **Done when** a deleted document takes its summary with it, a second click costs $0, another user gets
 404, budget exhaustion gives 429, and the injection canaries do not appear in summaries.
 
